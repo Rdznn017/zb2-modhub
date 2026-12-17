@@ -60,6 +60,25 @@ jobs:
             if (!downloadUrl.toLowerCase().startsWith(prefix) || !downloadUrl.includes('/releases/download/'))
               return finish('❌ O arquivo do mod precisa estar nos Releases da sua própria conta do GitHub.', false);
 
+            // 2b. Fotos e vídeos: só arquivos dos Releases do autor ou IDs do YouTube.
+            const isOwnFile = u => u.toLowerCase().startsWith(prefix) && u.includes('/releases/download/');
+            const media = [];
+            let nImg = 0, nVid = 0, nYt = 0;
+            for (const x of (Array.isArray(d.media) ? d.media : []).slice(0, 30)) {
+              const type = s(x?.type);
+              if (type === 'youtube') {
+                const yid = s(x.id);
+                if (/^[A-Za-z0-9_-]{11}$/.test(yid) && nYt < 3) { media.push({ type, id: yid }); nYt++; }
+              } else if (type === 'image' || type === 'video') {
+                const url = s(x.url);
+                if (!isOwnFile(url)) continue;
+                if (type === 'image' && nImg >= 8) continue;
+                if (type === 'video' && nVid >= 3) continue;
+                media.push({ type, url, size: Number(x.size) || 0 });
+                if (type === 'image') nImg++; else nVid++;
+              }
+            }
+
             // 3. Lê o catálogo atual.
             const file = await github.rest.repos.getContent({ owner, repo, path: 'mods.json' });
             const catalog = JSON.parse(Buffer.from(file.data.content, 'base64').toString('utf8'));
@@ -73,7 +92,7 @@ jobs:
             const id = `${author}/${slug}`.toLowerCase();
             const entry = {
               id, name, author, version, gameVersion, description,
-              downloadUrl, fileName, size,
+              downloadUrl, fileName, size, media,
               updated: new Date().toISOString(),
               issue: issue.number,
             };
