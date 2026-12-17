@@ -10,8 +10,19 @@
       "downloadUrl": "https://github.com/Rdznn017/zb2-mods/releases/download/zb2-friends-list-v1.0-20261217133732/ZB2FriendsList.dll",
       "fileName": "ZB2FriendsList.dll",
       "size": 193536,
-      "media": [],
-      "updated": "2026-12-17T13:37:46.292Z",
+      "media": [
+        {
+          "type": "image",
+          "url": "https://github.com/Rdznn017/zb2-mods/releases/download/zb2-friends-list-v1.0-20261217134118/media1-convite_add.png",
+          "size": 845508
+        },
+        {
+          "type": "image",
+          "url": "https://github.com/Rdznn017/zb2-mods/releases/download/zb2-friends-list-v1.0-20261217134118/media2-lista_de_amigos.png",
+          "size": 707590
+        }
+      ],
+      "updated": "2026-12-17T13:41:38.042Z",
       "issue": 1
     }
   ],
