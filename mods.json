@@ -1,4 +1,19 @@
 {
-  "mods": [],
+  "mods": [
+    {
+      "id": "rdznn017/zb2-friends-list",
+      "name": "ZB2 Friends List",
+      "author": "Rdznn017",
+      "version": "1.0",
+      "gameVersion": "",
+      "description": "adiciona sistemas de lista de amigos",
+      "downloadUrl": "https://github.com/Rdznn017/zb2-mods/releases/download/zb2-friends-list-v1.0-20261217133732/ZB2FriendsList.dll",
+      "fileName": "ZB2FriendsList.dll",
+      "size": 193536,
+      "media": [],
+      "updated": "2026-12-17T13:37:46.292Z",
+      "issue": 1
+    }
+  ],
   "banned": []
 }
