@@ -1,0 +1,103 @@
+# Recebe os mods enviados pelo app (como "issues") e coloca no mods.json.
+# Roda de graça no GitHub Actions (repositórios públicos não pagam nada).
+name: Adicionar mod ao catalogo
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  contents: write
+  issues: write
+
+# Um envio por vez, para dois mods ao mesmo tempo não se atrapalharem.
+concurrency:
+  group: catalogo
+  cancel-in-progress: false
+
+jobs:
+  adicionar:
+    if: startsWith(github.event.issue.title, '[MOD]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const issue = context.payload.issue;
+            const author = issue.user.login;
+            const { owner, repo } = context.repo;
+
+            const finish = async (msg, ok) => {
+              await github.rest.issues.createComment({ owner, repo, issue_number: issue.number, body: msg });
+              await github.rest.issues.update({
+                owner, repo, issue_number: issue.number,
+                state: ok ? 'open' : 'closed',
+                state_reason: ok ? undefined : 'not_planned',
+              });
+            };
+
+            // 1. Lê os dados que o app colocou no texto da issue.
+            const m = (issue.body || '').match(/<!-- modhub-data\s*([\s\S]*?)\s*-->/);
+            if (!m) return finish('❌ Não encontrei os dados do mod. Use o aplicativo **ZB2 Mod Hub** para publicar.', false);
+            let d;
+            try { d = JSON.parse(m[1]); } catch { return finish('❌ Os dados do mod estão inválidos.', false); }
+
+            const s = v => (typeof v === 'string' ? v.trim() : '');
+            const name = s(d.name).slice(0, 60);
+            const version = s(d.version).slice(0, 20);
+            const gameVersion = s(d.gameVersion).slice(0, 30);
+            const description = s(d.description).slice(0, 2000);
+            const downloadUrl = s(d.downloadUrl);
+            const fileName = s(d.fileName).slice(0, 120);
+            const size = Number(d.size) || 0;
+            const slug = name.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+              .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
+            if (!name || !slug || !version) return finish('❌ Nome e versão são obrigatórios.', false);
+
+            // 2. Segurança: o arquivo tem que estar nos Releases da PRÓPRIA conta de quem enviou.
+            const prefix = `https://github.com/${author}/`.toLowerCase();
+            if (!downloadUrl.toLowerCase().startsWith(prefix) || !downloadUrl.includes('/releases/download/'))
+              return finish('❌ O arquivo do mod precisa estar nos Releases da sua própria conta do GitHub.', false);
+
+            // 3. Lê o catálogo atual.
+            const file = await github.rest.repos.getContent({ owner, repo, path: 'mods.json' });
+            const catalog = JSON.parse(Buffer.from(file.data.content, 'base64').toString('utf8'));
+            catalog.mods ??= [];
+            catalog.banned ??= [];
+
+            if (catalog.banned.map(x => x.toLowerCase()).includes(author.toLowerCase()))
+              return finish('❌ Esta conta não pode publicar mods neste catálogo.', false);
+
+            // 4. Adiciona ou atualiza (só o próprio autor consegue atualizar o mod dele).
+            const id = `${author}/${slug}`.toLowerCase();
+            const entry = {
+              id, name, author, version, gameVersion, description,
+              downloadUrl, fileName, size,
+              updated: new Date().toISOString(),
+              issue: issue.number,
+            };
+            const i = catalog.mods.findIndex(x => x.id === id);
+            const isUpdate = i >= 0;
+            const oldIssue = isUpdate ? catalog.mods[i].issue : 0;
+            if (isUpdate) catalog.mods[i] = entry; else catalog.mods.push(entry);
+            catalog.mods.sort((a, b) => a.name.localeCompare(b.name));
+
+            await github.rest.repos.createOrUpdateFileContents({
+              owner, repo, path: 'mods.json', sha: file.data.sha,
+              message: `${isUpdate ? 'Atualiza' : 'Adiciona'} mod "${name}" v${version} (${author})`,
+              content: Buffer.from(JSON.stringify(catalog, null, 2) + '\n').toString('base64'),
+            });
+
+            // Fecha a página da versão anterior para manter as issues organizadas.
+            if (oldIssue && oldIssue !== issue.number) {
+              try {
+                await github.rest.issues.createComment({ owner, repo, issue_number: oldIssue,
+                  body: `🔄 Este mod tem uma versão nova: #${issue.number}` });
+                await github.rest.issues.update({ owner, repo, issue_number: oldIssue, state: 'closed', state_reason: 'completed' });
+              } catch (e) { core.warning(`Não consegui fechar a issue antiga #${oldIssue}: ${e.message}`); }
+            }
+
+            await finish(
+              `✅ Mod **${name}** v${version} ${isUpdate ? 'atualizado' : 'adicionado'} no catálogo!\n\n` +
+              'Esta página fica aberta para comentários sobre o mod.', true);
