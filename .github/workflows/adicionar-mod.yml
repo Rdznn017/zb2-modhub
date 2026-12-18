@@ -127,6 +127,13 @@ jobs:
               }
             }
 
+            // Agendamento: data futura (até 1 ano) em que o mod aparece para todo mundo.
+            const now = Date.now();
+            const isFuture = v => { const t = Date.parse(v || ''); return !isNaN(t) && t > now; };
+            let publishAt = null;
+            { const t = Date.parse(s(d.publishAt)); if (!isNaN(t) && t > now + 60e3 && t < now + 366 * 864e5) publishAt = new Date(t).toISOString(); }
+            const when = iso => new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' });
+
             // ================= EDITAR =================
             if (action === 'edit') {
               const id = s(d.id).toLowerCase();
@@ -135,28 +142,43 @@ jobs:
               const old = catalog.mods[i];
               if (old.author.toLowerCase() !== author.toLowerCase())
                 return finish('❌ Só o autor do mod pode editá-lo.', false);
-              catalog.mods[i] = {
+              // Só dá para (re)agendar um mod que ainda não apareceu para o público.
+              const wasScheduled = isFuture(old.publishAt);
+              const sched = wasScheduled ? publishAt : null;
+              const entry = {
                 ...old, name, version, gameVersion, description,
                 downloadUrl, fileName, size, media,
-                updated: new Date().toISOString(),
+                updated: sched || new Date().toISOString(),
               };
+              delete entry.publishAt;
+              if (sched) entry.publishAt = sched;
+              catalog.mods[i] = entry;
               await save(`Edita mod "${name}" v${version} (${author})`);
-              await tryComment(old.issue, old.version !== version
-                ? `🔄 Mod atualizado para a versão **v${version}**.`
-                : '✏️ O autor editou as informações deste mod.', false);
-              return finish(`✅ Mod **${name}** atualizado no catálogo.`, true);
+              if (!wasScheduled)
+                await tryComment(old.issue, old.version !== version
+                  ? `🔄 Mod atualizado para a versão **v${version}**.`
+                  : '✏️ O autor editou as informações deste mod.', false);
+              else
+                await tryComment(old.issue, sched
+                  ? `🗓️ Publicação agendada para **${when(sched)}** (horário de Brasília).`
+                  : '🚀 O autor publicou este mod agora.', false);
+              return finish(`✅ Mod **${name}** atualizado no catálogo.` +
+                (sched ? ` Aparece para todo mundo em ${when(sched)} (horário de Brasília).` : ''), true);
             }
 
             // ================= PUBLICAR =================
             const id = `${author}/${slug}`.toLowerCase();
+            const i = catalog.mods.findIndex(x => x.id === id);
+            const isUpdate = i >= 0;
+            // Versão nova de um mod que já está público não pode ser agendada (sumiria da lista).
+            const sched = (!isUpdate || isFuture(catalog.mods[i].publishAt)) ? publishAt : null;
             const entry = {
               id, name, author, version, gameVersion, description,
               downloadUrl, fileName, size, media,
-              updated: new Date().toISOString(),
+              updated: sched || new Date().toISOString(),
               issue: issue.number,
             };
-            const i = catalog.mods.findIndex(x => x.id === id);
-            const isUpdate = i >= 0;
+            if (sched) entry.publishAt = sched;
             const oldIssue = isUpdate ? catalog.mods[i].issue : 0;
             if (isUpdate) catalog.mods[i] = entry; else catalog.mods.push(entry);
             await save(`${isUpdate ? 'Atualiza' : 'Adiciona'} mod "${name}" v${version} (${author})`);
@@ -166,5 +188,7 @@ jobs:
               await tryComment(oldIssue, `🔄 Este mod tem uma versão nova: #${issue.number}`, true);
 
             await finish(
-              `✅ Mod **${name}** v${version} ${isUpdate ? 'atualizado' : 'adicionado'} no catálogo!\n\n` +
+              (sched
+                ? `🗓️ Mod **${name}** v${version} agendado! Ele aparece para todo mundo em **${when(sched)}** (horário de Brasília).\n\n`
+                : `✅ Mod **${name}** v${version} ${isUpdate ? 'atualizado' : 'adicionado'} no catálogo!\n\n`) +
               'Esta página fica aberta para comentários sobre o mod.', true, true);
